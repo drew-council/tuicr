@@ -923,12 +923,17 @@ impl App {
             self.down_released_since_arm = false;
             self.up_released_since_arm = false;
             self.diff_state.current_file_idx = idx;
-            self.diff_state.cursor_line = self.calculate_file_scroll_offset(idx);
-            self.diff_state.cursor_line = skip_decoration_forward(
-                &self.line_annotations,
-                self.diff_state.cursor_line,
-                self.line_annotations.len().saturating_sub(1),
-            );
+
+            // Single-file view filters `line_annotations` by
+            // `current_file_idx`, so rebuild them before they place the cursor.
+            // Click hit-testing reads them too.
+            if self.is_single_file_view {
+                self.rebuild_annotations();
+            }
+
+            let header_line = self.calculate_file_scroll_offset(idx);
+            self.diff_state.cursor_line =
+                self.first_content_line_in_file(idx).unwrap_or(header_line);
             let max_scroll = self.max_scroll_offset();
             self.diff_state.scroll_offset = self.diff_state.cursor_line.min(max_scroll);
 
@@ -944,13 +949,6 @@ impl App {
 
             if let Some(tree_idx) = self.file_idx_to_tree_idx(idx) {
                 self.file_list_state.select(tree_idx);
-            }
-
-            // Single-file view filters `line_annotations` by
-            // `current_file_idx`, so a file switch must rebuild them or
-            // click hit-testing would resolve against the previous file.
-            if self.is_single_file_view {
-                self.rebuild_annotations();
             }
         }
     }
@@ -1691,6 +1689,36 @@ impl App {
                 .map(|ln| (ln, LineSide::New))
                 .or_else(|| old_lineno.map(|ln| (ln, LineSide::Old))),
         }
+    }
+
+    /// First row of `file_idx` the cursor can act on: its header is navigable
+    /// but is not a hunk, so a deliberate jump should land past it. Returns
+    /// `None` for a file that renders as header-only (reviewed and collapsed),
+    /// where stepping forward would silently land in the next file.
+    fn first_content_line_in_file(&self, file_idx: usize) -> Option<usize> {
+        let header_line = self.calculate_file_scroll_offset(file_idx);
+        // Single-file view renders no header row.
+        let start = if self.is_single_file_view {
+            header_line
+        } else {
+            header_line.saturating_add(1)
+        };
+        let line = skip_decoration_forward(
+            &self.line_annotations,
+            start,
+            self.line_annotations.len().saturating_sub(1),
+        );
+        let annotation = self.line_annotations.get(line)?;
+        // A file whose first hunk starts below line 1 opens with a context
+        // expander, which belongs to the file through its gap.
+        let owner = match annotation {
+            AnnotatedLine::Expander { gap_id, .. }
+            | AnnotatedLine::HiddenLines { gap_id, .. }
+            | AnnotatedLine::ExpandedContext { gap_id, .. } => Some(gap_id.file_idx),
+            other => crate::app::annotation_file_idx(other),
+        };
+        (owner == Some(file_idx) && !matches!(annotation, AnnotatedLine::FileHeader { .. }))
+            .then_some(line)
     }
 }
 

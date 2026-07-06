@@ -549,9 +549,11 @@ fn next_and_prev_file_switch_files_without_keyboard_enhancement() {
     // `}` moves on from the edge where j stopped, and `{` comes back.
     app.next_file();
     assert_eq!(app.diff_state.current_file_idx, 1);
-    assert_eq!(
-        app.diff_state.cursor_line,
-        app.calculate_file_scroll_offset(1)
+    let landed = &app.line_annotations[app.diff_state.cursor_line];
+    assert_eq!(annotation_file_idx(landed), Some(1));
+    assert!(
+        !matches!(landed, AnnotatedLine::FileHeader { .. }),
+        "cursor should land on b.rs content, not its header: {landed:?}"
     );
 
     app.cursor_up(1);
@@ -720,6 +722,29 @@ fn effective_file_height_is_zero_for_non_current_in_single_file_view() {
     assert_eq!(app.effective_file_height(1, other), 0);
     let current = &app.diff_files[0].clone();
     assert!(app.effective_file_height(0, current) > 0);
+}
+
+#[test]
+fn jump_to_a_reviewed_file_lands_below_its_banner_in_single_file_view() {
+    let files = vec![
+        file("a.rs", vec![hunk(1, 3)]),
+        file("b.rs", vec![hunk(1, 3)]),
+    ];
+    let mut app = app_with(files);
+    app.is_single_file_view = true;
+    app.diff_state.current_file_idx = 1;
+    app.rebuild_annotations();
+    app.toggle_reviewed();
+    app.jump_to_file(0);
+
+    app.jump_to_file(1);
+
+    let landed = &app.line_annotations[app.diff_state.cursor_line];
+    assert_eq!(annotation_file_idx(landed), Some(1));
+    assert!(
+        !matches!(landed, AnnotatedLine::ReviewedBanner { .. }),
+        "cursor should land below the banner: {landed:?}"
+    );
 }
 
 #[test]
