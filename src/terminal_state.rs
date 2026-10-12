@@ -2,11 +2,12 @@ use std::io::{self, Write};
 use std::sync::atomic::{AtomicU8, Ordering};
 
 use crossterm::{
+    cursor::SetCursorStyle,
     event::{
         DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
         KeyboardEnhancementFlags, PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags,
     },
-    execute,
+    execute, queue,
     terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode},
 };
 use ratatui::{Frame, Terminal, backend::CrosstermBackend};
@@ -37,6 +38,28 @@ static PANIC_RESTORE_TARGET: AtomicU8 = AtomicU8::new(PanicRestoreTarget::None a
 
 fn set_panic_restore_target(target: PanicRestoreTarget) {
     PANIC_RESTORE_TARGET.store(target as u8, Ordering::Release);
+}
+
+/// Terminal cursor shape, set with DECSCUSR.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum CursorShape {
+    /// The user's configured shape.
+    #[default]
+    Default,
+    Block,
+    Bar,
+    Underline,
+}
+
+impl CursorShape {
+    fn command(self) -> SetCursorStyle {
+        match self {
+            Self::Default => SetCursorStyle::DefaultUserShape,
+            Self::Block => SetCursorStyle::SteadyBlock,
+            Self::Bar => SetCursorStyle::SteadyBar,
+            Self::Underline => SetCursorStyle::SteadyUnderScore,
+        }
+    }
 }
 
 /// Terminal capabilities enabled for one tuicr TUI session.
@@ -105,6 +128,7 @@ pub struct TerminalSession<W: Write> {
     /// The xterm modifyOtherKeys fallback was requested because the kitty
     /// keyboard probe failed. Only then may deactivation reset it.
     modify_other_keys: bool,
+    cursor_shape: CursorShape,
 }
 
 impl<W: Write> TerminalSession<W> {
@@ -129,6 +153,7 @@ impl<W: Write> TerminalSession<W> {
             features,
             active: true,
             modify_other_keys,
+            cursor_shape: CursorShape::Default,
         })
     }
 
@@ -146,6 +171,25 @@ impl<W: Write> TerminalSession<W> {
     /// not manage directly.
     pub fn backend_mut(&mut self) -> &mut CrosstermBackend<W> {
         self.terminal.backend_mut()
+    }
+
+    /// Queues a cursor shape change, written with the next flush. Writes
+    /// nothing when the shape is unchanged.
+    pub fn set_cursor_shape(&mut self, shape: CursorShape) -> std::io::Result<()> {
+        if shape == self.cursor_shape {
+            return Ok(());
+        }
+        queue!(self.terminal.backend_mut(), shape.command())?;
+        self.cursor_shape = shape;
+        Ok(())
+    }
+
+    /// Hands the user's cursor shape back before the terminal leaves TUI mode.
+    fn reset_cursor_shape_best_effort(&mut self) {
+        if self.cursor_shape != CursorShape::Default {
+            let _ = execute!(self.terminal.backend_mut(), CursorShape::Default.command());
+            self.cursor_shape = CursorShape::Default;
+        }
     }
 
     /// Restores the terminal state for the normal exit path.
@@ -197,6 +241,7 @@ impl<W: Write> TerminalSession<W> {
         if !self.active {
             return Ok(());
         }
+        self.reset_cursor_shape_best_effort();
         self.active = false;
         set_panic_restore_target(PanicRestoreTarget::None);
         deactivate_writer(
@@ -233,6 +278,7 @@ impl<W: Write> TerminalSession<W> {
 impl<W: Write> Drop for TerminalSession<W> {
     fn drop(&mut self) {
         if self.active {
+            self.reset_cursor_shape_best_effort();
             self.active = false;
             set_panic_restore_target(PanicRestoreTarget::None);
             deactivate_writer_best_effort(
@@ -312,10 +358,12 @@ fn restore_target_best_effort<S, T>(
             // The session tracks the modifyOtherKeys fallback and resets it when
             // it is dropped during the same unwind; this blind restore must not
             // reset a mode that was never set.
+            let _ = execute!(stdout, CursorShape::Default.command());
             deactivate_writer_best_effort(&mut stdout, true, false);
         }
         PanicRestoreTarget::DevTty => {
             if let Ok(mut tty) = open_dev_tty() {
+                let _ = execute!(tty, CursorShape::Default.command());
                 deactivate_writer_best_effort(&mut tty, true, false);
             }
         }

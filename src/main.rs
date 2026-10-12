@@ -344,6 +344,9 @@ fn main() -> anyhow::Result<()> {
                     .as_deref()
                     .and_then(app::CopyOnQuit::from_config)
                     .unwrap_or_default();
+                if cfg.comment_vim_backend.as_deref() == Some("builtin") {
+                    app.comment_vim_backend = app::CommentVimBackend::Builtin;
+                }
                 app.editor_override = cfg.editor.clone();
                 if let Some(w) = cfg.comment_tab_width {
                     app.comment_tab_width = w;
@@ -356,6 +359,11 @@ fn main() -> anyhow::Result<()> {
                 {
                     app.username = username.to_string();
                 }
+            }
+            if let Err(err) = app.prewarm_comment_nvim() {
+                startup_warnings.push(format!(
+                    "Embedded Neovim unavailable, using the built-in vim editor: {err}"
+                ));
             }
             app
         }
@@ -557,6 +565,7 @@ fn main() -> anyhow::Result<()> {
         app.poll_pr_draft_delete_events();
         app.poll_pr_draft_state_events();
         needs_redraw |= app.poll_editor_launches();
+        needs_redraw |= app.poll_comment_nvim_events();
         needs_redraw |= app.poll_persisted_session_changes();
         needs_redraw |= app.poll_active_session_heartbeat();
         needs_redraw |= app.poll_diff_watch_changes();
@@ -588,6 +597,7 @@ fn main() -> anyhow::Result<()> {
                     ui::render(frame, &mut app);
                 })?;
             }
+            terminal.set_cursor_shape(app.terminal_cursor_shape())?;
             execute!(terminal.backend_mut(), EndSynchronizedUpdate)?;
             needs_redraw = false;
         }

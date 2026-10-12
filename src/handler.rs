@@ -111,8 +111,8 @@ pub fn handle_key(app: &mut App, key: KeyEvent) -> bool {
         return false;
     }
 
-    // Vim modal editing: route comment-box keys to the edtui
-    // overlay (app-level keys handled inside).
+    // Vim modal editing: route comment-box keys to the vim
+    // engine (app-level keys handled inside).
     if app.input_mode == InputMode::Comment && app.comment_vim_enabled {
         app.ensure_comment_vim_editor();
         if handle_comment_vim_key(app, key) {
@@ -186,6 +186,8 @@ fn dispatch_key_action(app: &mut App, action: Action) -> bool {
 /// semantics, everything else feeds the overlay. Always returns `true`.
 fn handle_comment_vim_key(app: &mut App, key: KeyEvent) -> bool {
     let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+    // Neovim has its own `:` command line, macros on `q`, and Tab handling.
+    let nvim = app.comment_vim_uses_nvim();
 
     // An open `:` command-line captures all input until Enter/Esc.
     if app.comment_vim_command_active() {
@@ -231,7 +233,13 @@ fn handle_comment_vim_key(app: &mut App, key: KeyEvent) -> bool {
                 return true;
             }
             // `q` behaves exactly like Esc here (arm/confirm cancel).
-            KeyCode::Esc | KeyCode::Char('q') => {
+            KeyCode::Esc | KeyCode::Char('q') if !nvim => {
+                app.comment_vim_esc_normal();
+                return true;
+            }
+            KeyCode::Esc => {
+                // Also let Neovim see it, so a half-typed count is dropped.
+                app.comment_vim_feed_key(key);
                 app.comment_vim_esc_normal();
                 return true;
             }
@@ -246,13 +254,14 @@ fn handle_comment_vim_key(app: &mut App, key: KeyEvent) -> bool {
         KeyCode::Char('s') if ctrl => app.save_comment(),
         KeyCode::Enter if ctrl => app.save_comment(),
         // Tab cycles the comment type in Normal mode; in Insert it inserts a
-        // soft tab (`comment_tab_width` spaces).
+        // soft tab (`comment_tab_width` spaces). Neovim's own Tab does that
+        // already, through 'expandtab'/'softtabstop'.
         KeyCode::Tab | KeyCode::Char('\t') if normal => app.cycle_comment_type(),
-        KeyCode::Tab | KeyCode::Char('\t') => app.comment_vim_insert_soft_tab(),
+        KeyCode::Tab | KeyCode::Char('\t') if !nvim => app.comment_vim_insert_soft_tab(),
         KeyCode::BackTab if normal => app.cycle_comment_type_reverse(),
         // `:` opens the command-line in Normal mode (`:w` saves, `:q` cancels).
         // Esc/Enter in Normal fall through to edtui (Esc is a no-op there).
-        KeyCode::Char(':') if normal => app.start_comment_vim_command(),
+        KeyCode::Char(':') if normal && !nvim => app.start_comment_vim_command(),
         _ => app.comment_vim_feed_key(key),
     }
     true

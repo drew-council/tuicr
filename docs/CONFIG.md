@@ -45,6 +45,7 @@ mouse_scroll_lines = 3
 leader = ","
 editor = "nvim"
 comment_vim = false
+comment_vim_backend = "nvim"
 q_quits = false
 advance_on_reviewed = false
 copy_on_quit = "ask"
@@ -143,6 +144,7 @@ count = true
 | `leader`                   | `;`          | Single-character prefix for panel focus, sidebar toggles, and review-comment shortcuts, written `<leader>` in [`[keys]`](#keys). Invalid multi-character values are ignored with a startup warning. |
 | `editor`                   | `$EDITOR`    | Editor command for the `e` / `:edit` handoff, split with shell-like quoting rules (e.g. `"code -w"`). A leading `~/` in the executable path expands against the home directory. Include `{file}` and/or `{line}` placeholders to control argument placement for any editor or wrapper (e.g. `"tuicr-editor --line {line} {file}"` or `"zed {file}:{line}"`); `{line}` defaults to `1` when no line is focused, and the file path is appended when `{file}` is omitted. Never put `{file}` inside an argument parsed as a command or script (`sh -c`, vim `+cmd`/`-c`, `emacs --eval`); pass it as its own argument (e.g. `sh -c '… "$1"' _ {file}`) so untrusted PR file names are never executed. Falls back to `$EDITOR`, then `vi`. |
 | `comment_vim`              | `false`      | Vim modal editing in the comment box; toggle at runtime with `:vim`. When off, default emacs/readline bindings.                                            |
+| `comment_vim_backend`      | `"nvim"`     | Engine behind `comment_vim`. `"nvim"` embeds Neovim (0.10+, `nvim` on `PATH`) with your own config, mappings, and plugins; `"builtin"` uses the built-in emulation. Falls back to `"builtin"` with a warning when Neovim cannot start. |
 | `q_quits`                  | `false`      | Restore bare `q` as a quit key in review modes. `:q`, `ZZ`, and `ZQ` work regardless of this setting. Binds `q` to `quit` in review panes, visual selection, the target selector, and the submit picker. A [`[keys]`](#keys) binding for `q` wins in its context. |
 | `advance_on_reviewed`      | `false`      | After `r` marks a file reviewed, move to the next unreviewed file (wrapping at the end); after `R` marks a hunk reviewed, move to the next unreviewed hunk. Unmarking leaves the cursor where it is. |
 | `copy_on_quit`             | `"ask"`      | Whether `:wq`, `:x`, and `ZZ` copy the review to the clipboard when comments exist. `"ask"` prompts on `:wq`/`:x` and copies on `ZZ`; `"always"` copies without asking; `"never"` saves and quits without copying (for workflows that hand comments off with `tuicr review`). `--stdout` always exports. |

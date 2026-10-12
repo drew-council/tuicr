@@ -1281,6 +1281,7 @@ fn file_filter() -> App {
 fn vim_comment_box() -> App {
     let mut app = review();
     app.comment_vim_enabled = true;
+    app.comment_vim_backend = crate::app::CommentVimBackend::Builtin;
     press(&mut app, "c");
     app
 }
