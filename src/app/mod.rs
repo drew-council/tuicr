@@ -1539,6 +1539,14 @@ pub struct App {
     /// Background-thread channel that delivers the result of a draft-state
     /// change. `Receiver` is only present while one is in flight.
     pub pr_draft_state_rx: Option<std::sync::mpsc::Receiver<PrDraftStateEvent>>,
+    /// `[review_guide]` settings when the AI review guide is enabled. `None`
+    /// means no guide is ever requested.
+    pub review_guide_config: Option<crate::config::ReviewGuideConfig>,
+    /// The AI review guide for an open PR head, once it has landed. Only
+    /// consulted while that head is the open review (`current_review_guide`).
+    pub(crate) review_guide: Option<review_guide::ActiveReviewGuide>,
+    /// The in-flight guide request. Dropping it stops the command.
+    pub review_guide_pending: Option<crate::review_guide::PendingReviewGuide>,
 
     /// `[forge]` section settings resolved at startup. Drives the body/footer
     /// formatting on submit. Defaults to `ForgeConfig::default()` when the
@@ -2346,6 +2354,10 @@ pub struct AppStartupOptions<'a> {
     pub repo_url_override: Option<ForgeRepository>,
     /// Unified diff piped in on stdin (`pager.diff = tuicr`).
     pub stdin_diff: Option<&'a str>,
+    /// `[review_guide]` settings when the guide is enabled. Needed this early
+    /// because `tuicr pr <target>` fetches the PR inside `App::new`, and the
+    /// guide request starts mid-fetch.
+    pub review_guide: Option<crate::config::ReviewGuideConfig>,
 }
 
 impl AppStartupOptions<'_> {
@@ -2375,6 +2387,7 @@ mod init;
 mod modes;
 mod navigation;
 mod pr;
+mod review_guide;
 mod reviewed;
 mod search;
 mod session;

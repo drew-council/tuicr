@@ -2511,6 +2511,7 @@ mod tests {
             pr_current_branch: false,
             repo_url_override: None,
             stdin_diff: None,
+            review_guide: None,
         };
         let captured = options.vcs_open_options();
         assert!(!captured.include_untracked);

@@ -71,6 +71,7 @@ fn should_select_the_only_commit_when_started_with_one_revision() {
             pr_current_branch: false,
             repo_url_override: None,
             stdin_diff: None,
+            review_guide: None,
         },
     )
     .unwrap();
