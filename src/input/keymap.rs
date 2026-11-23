@@ -376,6 +376,8 @@ pub enum Resolution {
 #[derive(Debug, Clone)]
 pub struct Keymap {
     contexts: BTreeMap<KeyContext, Vec<(Vec<KeyChord>, Action)>>,
+    /// Per context, the actions whose keys differ from the built-in ones.
+    rebound: BTreeMap<KeyContext, Vec<Action>>,
 }
 
 /// A binding with its parsed keys, and whether it came from `[keys]`.
@@ -513,7 +515,46 @@ impl Keymap {
                 .collect();
             contexts.insert(leaf, map);
         }
-        (Keymap { contexts }, warnings.into_iter().collect())
+        let mut keymap = Keymap {
+            contexts,
+            rebound: BTreeMap::new(),
+        };
+        if !user.is_empty() {
+            keymap.rebound = keymap.differences_from(&Self::with_defaults(leader));
+        }
+        (keymap, warnings.into_iter().collect())
+    }
+
+    /// Per context, the actions bound to different keys here than in `other`.
+    fn differences_from(&self, other: &Keymap) -> BTreeMap<KeyContext, Vec<Action>> {
+        let mut differences = BTreeMap::new();
+        for &context in KeyContext::ALL {
+            let mut actions: Vec<Action> = Vec::new();
+            for (_, action) in self.bindings(context).chain(other.bindings(context)) {
+                if actions.contains(action) {
+                    continue;
+                }
+                let ours: Vec<&[KeyChord]> = self.sequences_for(context, action).collect();
+                let theirs: Vec<&[KeyChord]> = other.sequences_for(context, action).collect();
+                let same = ours.len() == theirs.len()
+                    && ours
+                        .iter()
+                        .all(|keys| theirs.iter().any(|bound| same_keys(keys, bound)));
+                if !same {
+                    actions.push(action.clone());
+                }
+            }
+            differences.insert(context, actions);
+        }
+        differences
+    }
+
+    /// Whether `[keys]` changed the keys that run `action` in `context`.
+    /// A different leader alone changes none.
+    pub fn is_rebound(&self, context: KeyContext, action: &Action) -> bool {
+        self.rebound
+            .get(&context)
+            .is_some_and(|actions| actions.contains(action))
     }
 
     /// Feed one key. `pending` holds the keys of an unfinished sequence and
@@ -568,12 +609,63 @@ impl Keymap {
             .map(|(keys, action)| (keys.as_slice(), action))
     }
 
+    /// Key sequences bound to `action` in `context`.
+    pub fn sequences_for<'a>(
+        &'a self,
+        context: KeyContext,
+        action: &'a Action,
+    ) -> impl Iterator<Item = &'a [KeyChord]> {
+        self.bindings(context)
+            .filter(move |(_, bound)| *bound == action)
+            .map(|(keys, _)| keys)
+    }
+
     /// Display strings of the keys bound to `action` in `context`.
     pub fn keys_for(&self, context: KeyContext, action: &Action) -> Vec<String> {
-        self.bindings(context)
-            .filter(|(_, bound)| *bound == action)
-            .map(|(keys, _)| display_sequence(keys))
+        self.sequences_for(context, action)
+            .map(display_sequence)
             .collect()
+    }
+
+    /// A compact label for the keys running `actions` in `context`, for help
+    /// and hints: every key of a single action (`c/Enter`), or the first key
+    /// of each of several (`j/k`). A leading whitespace leader shows as `␣`.
+    pub fn label(&self, context: KeyContext, actions: &[Action], leader: char) -> String {
+        let show = |keys: &[KeyChord]| match keys.split_first() {
+            Some((first, rest)) if leader.is_whitespace() && *first == KeyChord::char(leader) => {
+                format!("\u{2423}{}", display_sequence(rest))
+            }
+            _ => display_sequence(keys),
+        };
+        let mut parts: Vec<String> = match actions {
+            [action] => {
+                let mut sequences: Vec<&[KeyChord]> = self.sequences_for(context, action).collect();
+                // Lowercase before its capital, characters before named keys.
+                sequences.sort_by_key(|keys| {
+                    let first = keys[0];
+                    (
+                        first.plain_char().is_none(),
+                        first.plain_char().is_some_and(char::is_uppercase),
+                    )
+                });
+                sequences.into_iter().map(show).collect()
+            }
+            _ => actions
+                .iter()
+                .filter_map(|action| self.sequences_for(context, action).next().map(show))
+                .collect(),
+        };
+        if parts.is_empty() {
+            return "\u{2014}".to_string();
+        }
+        for prefix in ["Ctrl-", "Alt-"] {
+            if parts.len() > 1 && parts.iter().all(|part| part.starts_with(prefix)) {
+                for part in parts.iter_mut().skip(1) {
+                    part.drain(..prefix.len());
+                }
+            }
+        }
+        parts.join("/")
     }
 
     fn lookup(&self, context: KeyContext, keys: &[KeyChord]) -> Resolution {
@@ -1035,6 +1127,83 @@ mod tests {
         );
         assert_eq!(warnings.len(), 1);
         assert!(warnings[0].contains("unknown key <Nope>"), "{warnings:?}");
+    }
+
+    #[test]
+    fn should_label_keys_compactly() {
+        let keymap = defaults();
+        let label = |context, actions: &[Action]| keymap.label(context, actions, ';');
+        assert_eq!(label(K::Diff, &[A::CursorDown(1), A::CursorUp(1)]), "j/k");
+        assert_eq!(
+            label(K::Diff, &[A::ScrollViewDown(1), A::ScrollViewUp(1)]),
+            "Ctrl-e/y"
+        );
+        assert_eq!(label(K::Visual, &[A::ExitMode]), "v/V/Esc");
+        assert_eq!(
+            label(K::Diff, &[A::FocusPaneLeft, A::FocusPaneRight]),
+            ";h/;l"
+        );
+        assert_eq!(label(K::Diff, &[A::SubmitPicker]), "\u{2014}");
+        assert_eq!(
+            Keymap::with_defaults(' ').label(K::Diff, &[A::ToggleFileList], ' '),
+            "\u{2423}e"
+        );
+    }
+
+    #[test]
+    fn should_report_no_rebound_action_without_user_bindings() {
+        for leader in [DEFAULT_LEADER_KEY, ' ', 'j'] {
+            let keymap = Keymap::with_defaults(leader);
+            for &context in KeyContext::ALL {
+                for spec in crate::input::ACTIONS {
+                    assert!(
+                        !keymap.is_rebound(context, &spec.action),
+                        "{} in {} with leader {leader:?}",
+                        spec.name,
+                        context.name()
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn should_report_the_actions_a_user_binding_changes() {
+        let (keymap, _) = Keymap::build(
+            ' ',
+            &[
+                Binding::new(K::Normal, "x", A::ToggleFileList),
+                Binding::new(K::Diff, "r", A::ToggleHunkReviewed),
+                Binding::new(K::Visual, "s", A::None),
+            ],
+        );
+        // A key added to an action, in the context and the panes that inherit it.
+        assert!(keymap.is_rebound(K::Normal, &A::ToggleFileList));
+        assert!(keymap.is_rebound(K::FileTree, &A::ToggleFileList));
+        // The action that gained a key and the one that lost it, in that pane only.
+        assert!(keymap.is_rebound(K::Diff, &A::ToggleHunkReviewed));
+        assert!(keymap.is_rebound(K::Diff, &A::ToggleReviewed));
+        assert!(!keymap.is_rebound(K::FileTree, &A::ToggleReviewed));
+        // An unbound action.
+        assert!(keymap.is_rebound(K::Visual, &A::AddRangeSuggestion));
+        // Untouched actions, including the other leader bindings.
+        assert!(!keymap.is_rebound(K::Diff, &A::ToggleCommits));
+        assert!(!keymap.is_rebound(K::Diff, &A::CursorDown(1)));
+        assert!(!keymap.is_rebound(K::Help, &A::ToggleHelp));
+    }
+
+    #[test]
+    fn should_not_report_a_default_binding_written_out_as_rebound() {
+        let (keymap, warnings) = Keymap::build(
+            DEFAULT_LEADER_KEY,
+            &[
+                Binding::new(K::Normal, "G", A::GoToBottom),
+                Binding::new(K::Confirm, "<CR>", A::ConfirmYes),
+            ],
+        );
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert!(!keymap.is_rebound(K::Diff, &A::GoToBottom));
+        assert!(!keymap.is_rebound(K::Confirm, &A::ConfirmYes));
     }
 
     #[test]
