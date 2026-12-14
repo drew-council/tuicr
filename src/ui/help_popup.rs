@@ -939,6 +939,20 @@ pub fn render_help(frame: &mut Frame, app: &mut App) {
         ]),
         Line::from(vec![
             Span::styled(
+                "  :open-url ",
+                Style::default().add_modifier(Modifier::BOLD),
+            ),
+            Span::raw("Open the PR in the browser (PR mode; also :browse)"),
+        ]),
+        Line::from(vec![
+            Span::styled(
+                "  :branch   ",
+                Style::default().add_modifier(Modifier::BOLD),
+            ),
+            Span::raw("Copy the review's branch name to clipboard"),
+        ]),
+        Line::from(vec![
+            Span::styled(
                 "  :wrap     ",
                 Style::default().add_modifier(Modifier::BOLD),
             ),

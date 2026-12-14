@@ -331,8 +331,10 @@ In command mode,
 | `:clipq` | Copy review to clipboard and quit without saving, like `:q!` (stays open when nothing was copied) |
 | `:file <path>` | Write the same review to `<path>`, replacing any file there (`~/` means home) |
 | `:copy-url` | Copy the open PR URL to clipboard (PR mode) |
+| `:open-url` (`:browse`) | Open the PR in the browser (PR mode) |
 | `:summary` | Show all pending local-draft comments; `j`/`k` select, `dd` deletes, and `Enter` jumps |
 | `:diff` | Toggle diff view (unified / side-by-side) |
+| `:branch` | Copy the review's branch name to clipboard (PR/MR head branch, else local branch) |
 | `:theme` | Open the runtime theme picker (live preview; `/` filters, `Enter` keeps it for the session, `Esc` reverts) |
 | `:theme <name>` | Apply `<name>` for this session directly, without opening the picker |
 | `:focus` (`:f`) | Toggle single-file view |

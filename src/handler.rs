@@ -354,6 +354,8 @@ fn handle_mode_independent_action(app: &mut App, invocation: &Invocation) -> boo
             }
         }
         Action::CopyUrl => handle_copy_pr_url(app),
+        Action::OpenUrl => app.open_pr_in_browser(),
+        Action::CopyBranch => app.copy_branch_name(),
         Action::ClearAll => app.clear_comments(ClearScope::CommentsAndReviewed),
         Action::ClearComments => app.clear_comments(ClearScope::CommentsOnly),
         Action::ToggleHelp => app.toggle_help(),
@@ -2563,6 +2565,17 @@ mod command_tests {
     fn parses_ready_and_draft_commands() {
         assert_eq!(runs("ready"), Some(Action::MarkPrReady.into()));
         assert_eq!(runs("draft"), Some(Action::MarkPrDraft.into()));
+    }
+
+    #[test]
+    fn parses_open_url_command_and_alias() {
+        assert_eq!(runs("open-url"), Some(Action::OpenUrl.into()));
+        assert_eq!(runs("browse"), Some(Action::OpenUrl.into()));
+    }
+
+    #[test]
+    fn parses_branch_command() {
+        assert_eq!(runs("branch"), Some(Action::CopyBranch.into()));
     }
 
     #[test]
